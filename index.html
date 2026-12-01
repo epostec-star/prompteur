@@ -572,7 +572,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
   var minuterieRotation = null;
   window.addEventListener('resize', function () {
     if (!flux || (enregistreur && enregistreur.state === 'recording')) return;
-    if ((window.innerWidth > window.innerHeight) === (toile.width > toile.height)) return;
+    if ((window.innerWidth > window.innerHeight || (navigator.maxTouchPoints || 0) === 0) === (toile.width > toile.height)) return;
     clearTimeout(minuterieRotation); minuterieRotation = setTimeout(allumerCamera, 400);
   });
   var poignee = $('poignee'), tire = false;
@@ -655,7 +655,8 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     arreterCamera();
     var ecranDebout = window.innerHeight >= window.innerWidth;
     // téléphone couché : vidéo HORIZONTALE 1920 × 1080 (ex. vidéo de bienvenue) · debout : format reel 1080 × 1920
-    var couche = !ecranDebout;
+    // ordinateur : TOUJOURS la caméra directe (Safari freine la recopie sur toile dès que sa fenêtre passe derrière : image figée, mesuré le 01/12)
+    var couche = !ecranDebout || (navigator.maxTouchPoints || 0) === 0;
     if (toile.width !== (couche ? 1920 : 1080)) { toile.width = couche ? 1920 : 1080; toile.height = couche ? 1080 : 1920; }
     lecture.classList.toggle('couche', couche);
     return ouvrirFlux(false).then(dimensionsImage).then(function (d) {
@@ -690,7 +691,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     if (!flux) { dessinEnCours = false; return; }
     var sw = video.videoWidth, sh = video.videoHeight;
     if (filtreOk) pinceau.filter = E.lissage ? 'blur(0.6px) brightness(1.04) contrast(0.97) saturate(1.04)' : 'none';
-    if (sw && sh && toile.width < toile.height) { var c = cadrage(sw, sh); pinceau.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, toile.width, toile.height); }   // couché : rien à recopier
+    if (sw && sh && toile.width < toile.height) { var c = cadrage(sw, sh); pinceau.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, toile.width, toile.height); if (enregistreur && enregistreur.state === 'recording') imagesDessinees++; }   // couché : rien à recopier
     requestAnimationFrame(dessiner);
   }
   function lancerDessin() { if (!dessinEnCours) { dessinEnCours = true; requestAnimationFrame(dessiner); } }
@@ -711,8 +712,11 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     var s = Math.floor((Date.now() - debutRec) / 1000);
     $('chrono').textContent = ('0' + Math.floor(s / 60)).slice(-2) + ':' + ('0' + s % 60).slice(-2);
   }
+  // film recopié sur toile : on COMPTE les images réellement dessinées ; trop peu = image figée, et on le DIT (cas « 12 likes » du 01/12)
+  var imagesDessinees = 0;
   function demarrerEnregistrement() {
     if (!flux) return;
+    imagesDessinees = 0;
     var type = typeVideo(), opts = { videoBitsPerSecond: 8000000 };
     if (type) opts.mimeType = type;
     fluxRec = fluxAEnregistrer();
@@ -739,6 +743,8 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
   }
   function finEnregistrement() {
     clearInterval(minuterieRec);
+    var surToile = !!(fluxRec && fluxRec !== flux), dureeFilm = (Date.now() - debutRec) / 1000;
+    var parSeconde = surToile && dureeFilm > 2 ? imagesDessinees / dureeFilm : null;
     if (fluxRec && fluxRec !== flux) fluxRec.getVideoTracks().forEach(function (t) { t.stop(); });
     fluxRec = null;
     var type = (enregistreur && enregistreur.mimeType) || (morceaux[0] && morceaux[0].type) || 'video/mp4';
@@ -751,7 +757,8 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     $('revue').dataset.octets = String(prise.size);
     $('sauver-video').textContent = 'Enregistrer dans Photos';
     $('etat-sauver').hidden = true;
-    $('infos-prise').textContent = 'Prise de ' + $('chrono').textContent + ' · ' + (prise.size / 1e6).toFixed(1).replace('.', ',') + ' Mo · ' + prise.name.split('.').pop();
+    $('infos-prise').textContent = 'Prise de ' + $('chrono').textContent + ' · ' + (prise.size / 1e6).toFixed(1).replace('.', ',') + ' Mo · ' + prise.name.split('.').pop()
+      + (parSeconde !== null && parSeconde < 12 ? ' · ⚠️ IMAGE FIGÉE : seulement ' + parSeconde.toFixed(1).replace('.', ',') + ' image(s) par seconde, regarde la prise avant de l\'utiliser' : '');
     enRevue = true; $('revue').hidden = false; poserEtat();
   }
   $('rec').addEventListener('click', function (e) {
