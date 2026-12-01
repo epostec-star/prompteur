@@ -78,7 +78,8 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
 #toile{position:absolute;left:50%;top:50%;height:100%;min-width:100%;aspect-ratio:9/16;transform:translate(-50%,-50%);z-index:0;background:#000}
 #lecture.selfie #toile{transform:translate(-50%,-50%) scaleX(-1)}
 /* couché : on montre et on ENREGISTRE l'image brute de la caméra (pas de toile recopiée : sur iPhone, la recopie étirait le visage après rotation) */
-#lecture.couche #toile{display:none}
+#lecture.directe #toile{display:none}
+#lecture.directe:not(.couche) #camera{object-fit:cover}
 #lecture.couche.selfie #camera{transform:scaleX(-1)}
 #lecture:not(.camera) .seulement-camera{display:none!important}
 #defile{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;z-index:1}
@@ -431,6 +432,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     $('v-vitesse').textContent = E.vitesse;
     $('v-vitesse-l').textContent = 'Vitesse ' + E.vitesse;
     $('v-zoom').textContent = 'Zoom ' + E.zoom.toFixed(1).replace('.', ',') + '×';
+    majModeDirect();
     if (!FONDS[E.fond]) E.fond = 1;
     document.documentElement.style.setProperty('--fond-texte', String(FONDS[E.fond][0]));
     $('fond').textContent = 'Fond : ' + FONDS[E.fond][1];
@@ -454,7 +456,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
   $('miroir').addEventListener('change', function (e) { E.miroir = e.target.checked; sauver(); majReglages(); });
   $('avec-decompte').addEventListener('change', function (e) { E.decompte = e.target.checked; sauver(); });
   $('son-nettoye').addEventListener('change', function (e) { E.son = e.target.checked; sauver(); });
-  $('lissage').addEventListener('change', function (e) { E.lissage = e.target.checked; sauver(); });
+  $('lissage').addEventListener('change', function (e) { E.lissage = e.target.checked; sauver(); majModeDirect(); });
   // le lissage passe par un filtre de dessin que certains téléphones n'ont pas : on ne promet pas ce qui ne marchera pas
   var filtreOk = typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
   if (!filtreOk) { $('lissage').disabled = true; $('ligne-lissage').querySelector('span').textContent = 'Lissage de peau léger (pas disponible sur ce téléphone)'; }
@@ -621,10 +623,27 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
   // 4:3 = tout le champ du capteur, sans recadrage (les formats 16:9 de la caméra avant sont recadrés)
   // ordinateur : la caméra choisie avec le bouton « Caméra » (caméra intégrée, webcam branchée, iPhone…)
   var cameraChoisie = null;
+  // CAMÉRA DIRECTE par défaut, partout : la recopie sur toile a figé l'image d'une prise entière sur iPhone (« 12 likes », 01/12).
+  // La toile ne sert plus que si Emy demande un zoom ou le lissage, et alors le détecteur « IMAGE FIGÉE » veille.
+  var infosCam = null;
+  function modeDirect() {
+    if (toile.width > toile.height) return true;                    // couché ou ordinateur : toujours la caméra directe
+    if ((E.zoom || 1) > 1.001 || E.lissage) return false;            // zoom ou lissage demandés : recopie (détecteur actif)
+    var d = infosCam && infosCam.d;                                  // debout : direct SEULEMENT si la caméra donne vraiment du 9:16
+    return !d || Math.abs(d[0] / d[1] - 9 / 16) < 0.03;
+  }
+  function ecrireInfos() {
+    if (!infosCam) return;
+    var d = infosCam.d, nom = infosCam.nom, couche = toile.width > toile.height;
+    $('infos-camera').textContent = modeDirect()
+      ? 'Vidéo : ' + d[0] + ' × ' + d[1] + ', ' + (couche ? 'format horizontal' : 'format reel') + ' (caméra directe' + nom + ')'
+      : (toile.captureStream ? 'Vidéo : 1080 × 1920, format reel, recadrée (zoom, lissage ou caméra hors format)' : 'Image filmée') + ' (caméra ' + d[0] + ' × ' + d[1] + nom + ')';
+  }
+  function majModeDirect() { if (typeof lecture === 'undefined' || !lecture) return; lecture.classList.toggle('directe', modeDirect()); ecrireInfos(); }
   function contraintesVideo(enHauteur) {
     // couché : on demande directement du 16:9 1920 × 1080 (sinon la caméra donne du 4:3 plus petit, recoupé puis agrandi = flou)
     var couche = toile.width > toile.height;
-    var c = { width: { ideal: couche ? 1920 : (enHauteur ? 1440 : 1920) }, height: { ideal: couche ? 1080 : (enHauteur ? 1920 : 1440) }, frameRate: { ideal: 30 } };
+    var c = { width: { ideal: couche ? 1920 : (enHauteur ? 1080 : 1920) }, height: { ideal: couche ? 1080 : (enHauteur ? 1920 : 1080) }, frameRate: { ideal: 30 }, aspectRatio: { ideal: couche ? 16 / 9 : (enHauteur ? 9 / 16 : 16 / 9) } };
     if (cameraChoisie) c.deviceId = { exact: cameraChoisie }; else c.facingMode = faceAvant ? 'user' : 'environment';
     return c;
   }
@@ -659,6 +678,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     var couche = !ecranDebout || (navigator.maxTouchPoints || 0) === 0;
     if (toile.width !== (couche ? 1920 : 1080)) { toile.width = couche ? 1920 : 1080; toile.height = couche ? 1080 : 1920; }
     lecture.classList.toggle('couche', couche);
+    majModeDirect();
     return ouvrirFlux(false).then(dimensionsImage).then(function (d) {
       if (ecranDebout && d[0] > d[1]) {        // image couchée sur un téléphone debout : on la redemande debout
         arreterCamera();
@@ -667,7 +687,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
       return d;
     }).then(function (d) {
       var piste = flux && flux.getVideoTracks()[0], nomCam = (navigator.maxTouchPoints || 0) === 0 && piste && piste.label ? ' · ' + piste.label : '';
-      if (d[0] && d[1]) $('infos-camera').textContent = (couche ? 'Vidéo : ' + d[0] + ' × ' + d[1] + ', format horizontal (caméra directe' + nomCam + ')' : (toile.captureStream ? 'Vidéo : 1080 × 1920, format reel' : 'Image filmée') + ' (caméra ' + d[0] + ' × ' + d[1] + nomCam + ')');
+      if (d[0] && d[1]) { infosCam = { d: d, nom: nomCam }; majModeDirect(); }
       poserEtat();
       return true;
     }).catch(function (e) {
@@ -691,13 +711,13 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     if (!flux) { dessinEnCours = false; return; }
     var sw = video.videoWidth, sh = video.videoHeight;
     if (filtreOk) pinceau.filter = E.lissage ? 'blur(0.6px) brightness(1.04) contrast(0.97) saturate(1.04)' : 'none';
-    if (sw && sh && toile.width < toile.height) { var c = cadrage(sw, sh); pinceau.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, toile.width, toile.height); if (enregistreur && enregistreur.state === 'recording') imagesDessinees++; }   // couché : rien à recopier
+    if (sw && sh && !modeDirect()) { var c = cadrage(sw, sh); pinceau.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, toile.width, toile.height); if (enregistreur && enregistreur.state === 'recording') imagesDessinees++; }   // couché : rien à recopier
     requestAnimationFrame(dessiner);
   }
   function lancerDessin() { if (!dessinEnCours) { dessinEnCours = true; requestAnimationFrame(dessiner); } }
   // on filme la toile (ce que tu vois) avec le son du micro ; sans toile possible, l'image brute de la caméra
   function fluxAEnregistrer() {
-    if (!toile.captureStream || toile.width > toile.height) return flux;   // couché : la caméra telle quelle, avec le micro
+    if (!toile.captureStream || modeDirect()) return flux;   // caméra directe (par défaut) : telle quelle, avec le micro
     var s = toile.captureStream(30);
     flux.getAudioTracks().forEach(function (t) { s.addTrack(t); });
     return s;
