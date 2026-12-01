@@ -617,9 +617,14 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     flux = null; video.srcObject = null; pinceau.clearRect(0, 0, toile.width, toile.height);
   }
   // 4:3 = tout le champ du capteur, sans recadrage (les formats 16:9 de la caméra avant sont recadrés)
+  // ordinateur : la caméra choisie avec le bouton « Caméra » (caméra intégrée, webcam branchée, iPhone…)
+  var cameraChoisie = null;
   function contraintesVideo(enHauteur) {
-    return { facingMode: faceAvant ? 'user' : 'environment',
-             width: { ideal: enHauteur ? 1440 : 1920 }, height: { ideal: enHauteur ? 1920 : 1440 }, frameRate: { ideal: 30 } };
+    // couché : on demande directement du 16:9 1920 × 1080 (sinon la caméra donne du 4:3 plus petit, recoupé puis agrandi = flou)
+    var couche = toile.width > toile.height;
+    var c = { width: { ideal: couche ? 1920 : (enHauteur ? 1440 : 1920) }, height: { ideal: couche ? 1080 : (enHauteur ? 1920 : 1440) }, frameRate: { ideal: 30 } };
+    if (cameraChoisie) c.deviceId = { exact: cameraChoisie }; else c.facingMode = faceAvant ? 'user' : 'environment';
+    return c;
   }
   function ouvrirFlux(enHauteur) {
     return navigator.mediaDevices.getUserMedia({
@@ -658,11 +663,13 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
       }
       return d;
     }).then(function (d) {
-      if (d[0] && d[1]) $('infos-camera').textContent = toile.captureStream ? (couche ? 'Vidéo : 1920 × 1080, format horizontal' : 'Vidéo : 1080 × 1920, format reel') : 'Image filmée : ' + d[0] + ' × ' + d[1];
+      var piste = flux && flux.getVideoTracks()[0], nomCam = (navigator.maxTouchPoints || 0) === 0 && piste && piste.label ? ' · ' + piste.label : '';
+      if (d[0] && d[1]) $('infos-camera').textContent = (toile.captureStream ? (couche ? 'Vidéo : 1920 × 1080, format horizontal' : 'Vidéo : 1080 × 1920, format reel') : 'Image filmée') + ' (caméra ' + d[0] + ' × ' + d[1] + nomCam + ')';
       poserEtat();
       return true;
     }).catch(function (e) {
       var n = e && e.name;
+      cameraChoisie = null;   // une webcam débranchée ne doit pas bloquer la suivante
       montrerMessage(n === 'NotAllowedError'
         ? 'La caméra ou le micro est refusé. Autorise-les (Réglages, Safari, Caméra et Micro), puis recharge la page.'
         : n === 'NotFoundError' ? 'Aucune caméra trouvée sur cet appareil.'
@@ -754,7 +761,18 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     cacherMessage();
     if (E.decompte) lancerDecompte(3, demarrerEnregistrement); else demarrerEnregistrement();
   });
-  $('retourner').addEventListener('click', function (e) { e.stopPropagation(); faceAvant = !faceAvant; allumerCamera(); });
+  $('retourner').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if ((navigator.maxTouchPoints || 0) > 0 || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { cameraChoisie = null; faceAvant = !faceAvant; allumerCamera(); return; }
+    // ordinateur : « Caméra » passe à la caméra suivante (intégrée, webcam branchée, iPhone…)
+    navigator.mediaDevices.enumerateDevices().then(function (l) {
+      var cams = l.filter(function (d) { return d.kind === 'videoinput'; });
+      if (cams.length < 2) { montrerMessage('Une seule caméra trouvée. Branche ta webcam, puis touche « Caméra ».'); return; }
+      var piste = flux && flux.getVideoTracks()[0], actuelle = piste && piste.getSettings ? piste.getSettings().deviceId : null, i = -1;
+      for (var k = 0; k < cams.length; k++) if (cams[k].deviceId === actuelle) i = k;
+      cameraChoisie = cams[(i + 1) % cams.length].deviceId; allumerCamera();
+    });
+  });
 
   // on dit toujours ce qui s'est VRAIMENT passé : Photos n'est jamais annoncé si la vidéo est partie ailleurs
   function direSauvegarde(t) { $('etat-sauver').textContent = t; $('etat-sauver').hidden = false; }
