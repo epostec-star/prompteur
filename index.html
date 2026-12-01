@@ -77,6 +77,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
 #lecture.selfie #camera{transform:scaleX(-1)}
 #toile{position:absolute;left:50%;top:50%;height:100%;min-width:100%;aspect-ratio:9/16;transform:translate(-50%,-50%);z-index:0;background:#000}
 #lecture.selfie #toile{transform:translate(-50%,-50%) scaleX(-1)}
+#lecture.couche #toile{height:auto;width:100%;min-width:0;min-height:100%;aspect-ratio:16/9}
 #lecture:not(.camera) .seulement-camera{display:none!important}
 #defile{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;z-index:1}
 #defile::-webkit-scrollbar{display:none}
@@ -565,6 +566,13 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     document.documentElement.style.setProperty('--bande', Math.round(b / 100 * (window.innerHeight || 800)) + 'px');
   }
   window.addEventListener('resize', appliquerBande);
+  // téléphone tourné caméra allumée (hors film) : on refait le cadre dans le nouveau sens
+  var minuterieRotation = null;
+  window.addEventListener('resize', function () {
+    if (!flux || (enregistreur && enregistreur.state === 'recording')) return;
+    if ((window.innerWidth > window.innerHeight) === (toile.width > toile.height)) return;
+    clearTimeout(minuterieRotation); minuterieRotation = setTimeout(allumerCamera, 400);
+  });
   var poignee = $('poignee'), tire = false;
   poignee.addEventListener('pointerdown', function (e) {
     tire = true; e.preventDefault(); e.stopPropagation();
@@ -639,6 +647,10 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     }
     arreterCamera();
     var ecranDebout = window.innerHeight >= window.innerWidth;
+    // téléphone couché : vidéo HORIZONTALE 1920 × 1080 (ex. vidéo de bienvenue) · debout : format reel 1080 × 1920
+    var couche = !ecranDebout;
+    if (toile.width !== (couche ? 1920 : 1080)) { toile.width = couche ? 1920 : 1080; toile.height = couche ? 1080 : 1920; }
+    lecture.classList.toggle('couche', couche);
     return ouvrirFlux(false).then(dimensionsImage).then(function (d) {
       if (ecranDebout && d[0] > d[1]) {        // image couchée sur un téléphone debout : on la redemande debout
         arreterCamera();
@@ -646,7 +658,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
       }
       return d;
     }).then(function (d) {
-      if (d[0] && d[1]) $('infos-camera').textContent = toile.captureStream ? 'Vidéo : 1080 × 1920, format reel' : 'Image filmée : ' + d[0] + ' × ' + d[1];
+      if (d[0] && d[1]) $('infos-camera').textContent = toile.captureStream ? (couche ? 'Vidéo : 1920 × 1080, format horizontal' : 'Vidéo : 1080 × 1920, format reel') : 'Image filmée : ' + d[0] + ' × ' + d[1];
       poserEtat();
       return true;
     }).catch(function (e) {
@@ -660,7 +672,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
   }
   // le cadre du reel : du 9:16 découpé au centre de l'image de la caméra, resserré selon le zoom
   function cadrage(sw, sh) {
-    var cible = 9 / 16, cw, ch;
+    var cible = toile.width / toile.height, cw, ch;   // 9:16 debout, 16:9 couché
     if (sw / sh > cible) { ch = sh; cw = sh * cible; } else { cw = sw; ch = sw / cible; }
     var z = E.zoom || 1; cw /= z; ch /= z;
     return { x: (sw - cw) / 2, y: (sh - ch) / 2, w: cw, h: ch };
