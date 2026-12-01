@@ -77,7 +77,9 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
 #lecture.selfie #camera{transform:scaleX(-1)}
 #toile{position:absolute;left:50%;top:50%;height:100%;min-width:100%;aspect-ratio:9/16;transform:translate(-50%,-50%);z-index:0;background:#000}
 #lecture.selfie #toile{transform:translate(-50%,-50%) scaleX(-1)}
-#lecture.couche #toile{height:auto;width:100%;min-width:0;min-height:100%;aspect-ratio:16/9}
+/* couché : on montre et on ENREGISTRE l'image brute de la caméra (pas de toile recopiée : sur iPhone, la recopie étirait le visage après rotation) */
+#lecture.couche #toile{display:none}
+#lecture.couche.selfie #camera{transform:scaleX(-1)}
 #lecture:not(.camera) .seulement-camera{display:none!important}
 #defile{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;z-index:1}
 #defile::-webkit-scrollbar{display:none}
@@ -664,7 +666,7 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
       return d;
     }).then(function (d) {
       var piste = flux && flux.getVideoTracks()[0], nomCam = (navigator.maxTouchPoints || 0) === 0 && piste && piste.label ? ' · ' + piste.label : '';
-      if (d[0] && d[1]) $('infos-camera').textContent = (toile.captureStream ? (couche ? 'Vidéo : 1920 × 1080, format horizontal' : 'Vidéo : 1080 × 1920, format reel') : 'Image filmée') + ' (caméra ' + d[0] + ' × ' + d[1] + nomCam + ')';
+      if (d[0] && d[1]) $('infos-camera').textContent = (couche ? 'Vidéo : ' + d[0] + ' × ' + d[1] + ', format horizontal (caméra directe' + nomCam + ')' : (toile.captureStream ? 'Vidéo : 1080 × 1920, format reel' : 'Image filmée') + ' (caméra ' + d[0] + ' × ' + d[1] + nomCam + ')');
       poserEtat();
       return true;
     }).catch(function (e) {
@@ -688,13 +690,13 @@ button.importer{background:#241b3a;border-color:var(--accent);font-weight:700}
     if (!flux) { dessinEnCours = false; return; }
     var sw = video.videoWidth, sh = video.videoHeight;
     if (filtreOk) pinceau.filter = E.lissage ? 'blur(0.6px) brightness(1.04) contrast(0.97) saturate(1.04)' : 'none';
-    if (sw && sh) { var c = cadrage(sw, sh); pinceau.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, toile.width, toile.height); }
+    if (sw && sh && toile.width < toile.height) { var c = cadrage(sw, sh); pinceau.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, toile.width, toile.height); }   // couché : rien à recopier
     requestAnimationFrame(dessiner);
   }
   function lancerDessin() { if (!dessinEnCours) { dessinEnCours = true; requestAnimationFrame(dessiner); } }
   // on filme la toile (ce que tu vois) avec le son du micro ; sans toile possible, l'image brute de la caméra
   function fluxAEnregistrer() {
-    if (!toile.captureStream) return flux;
+    if (!toile.captureStream || toile.width > toile.height) return flux;   // couché : la caméra telle quelle, avec le micro
     var s = toile.captureStream(30);
     flux.getAudioTracks().forEach(function (t) { s.addTrack(t); });
     return s;
